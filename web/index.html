@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonde Réseau</title>
+<style>
+:root{
+  --bg:#111216; --panel:#17191f; --panel2:#1d2027; --line:#2a2e38; --text:#d8dbe2; --muted:#8a90a0;
+  --accent:#e3242b; --accent2:#ff5a5f; --in:#4aa8ff; --out:#ff8a3d; --ok:#3ecf8e; --sel:#2f3a55;
+  --mono: "Cascadia Mono","Consolas",monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:13px/1.4 "Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:var(--text)}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.logo{font-weight:700;letter-spacing:.3px;margin-right:8px;display:flex;align-items:center;gap:8px}
+.logo .dot{width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.logo .dot.live{background:var(--accent);box-shadow:0 0 10px var(--accent);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.4}}
+select,input[type=text]{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;outline:none}
+input[type=text]:focus,select:focus{border-color:#4b5263}
+.btn{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#4b5263;background:#232731}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--accent2)}
+.btn:disabled{opacity:.45;cursor:default}
+.spacer{flex:1}
+.status{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.status b{color:var(--text);font-weight:600}
+#iface{max-width:330px}
+#bpf{width:200px}
+nav{display:flex;gap:2px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+nav button{background:none;border:none;border-bottom:2px solid transparent;padding:9px 14px;cursor:pointer;color:var(--muted)}
+nav button.on{color:var(--text);border-bottom-color:var(--accent)}
+body{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+header,nav{flex:none}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.view{display:none;flex:1;min-height:0;flex-direction:column}
+.view.on{display:flex}
+.err{background:#3a1416;color:#ffb3b5;padding:6px 12px;border-bottom:1px solid #5a2024;display:none}
+/* ---------- paquets ---------- */
+.fbar{display:flex;gap:8px;padding:8px 12px;align-items:center;border-bottom:1px solid var(--line)}
+#dfilter{flex:1;font-family:var(--mono)}
+#dfilter.good{border-color:#2b6e4f;background:#14241d}
+#dfilter.bad{border-color:#7a2a2e;background:#2a1517}
+.tablewrap{flex:1;min-height:80px;overflow:auto;position:relative}
+table{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:12px}
+th{position:sticky;top:0;background:var(--panel2);text-align:left;font-weight:600;padding:5px 8px;border-bottom:1px solid var(--line);z-index:1;font-family:"Segoe UI",sans-serif;cursor:default;user-select:none;white-space:nowrap}
+td{padding:2px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0;border-bottom:1px solid rgba(255,255,255,.025)}
+#ptable tr{cursor:pointer}
+#ptable tbody tr:hover td{filter:brightness(1.25)}
+#ptable tr.sel td{background:var(--sel)!important;color:#fff}
+.c-no{width:70px}.c-time{width:100px}.c-src,.c-dst{width:19%}.c-proto{width:90px}.c-len{width:70px}
+/* couleurs par protocole (inspirées de Wireshark, version sombre) */
+tr.p-tcp td{background:#1b1a26}
+tr.p-udp td,tr.p-quic td{background:#14202a}
+tr.p-dns td,tr.p-mdns td,tr.p-llmnr td,tr.p-nbns td{background:#132236}
+tr.p-tls td{background:#221a30}
+tr.p-http td{background:#16281a}
+tr.p-arp td{background:#2a2614}
+tr.p-icmp td,tr.p-icmpv6 td,tr.p-igmp td{background:#2a1a26}
+tr.p-dhcp td,tr.p-ssdp td,tr.p-ntp td{background:#1a2626}
+tr.p-ssh td,tr.p-rdp td,tr.p-smb td{background:#262014}
+tr.p-rst td{background:#3a1416;color:#ffc9cb}
+.split{height:6px;background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line);cursor:row-resize}
+.details{height:38%;min-height:80px;display:flex;min-width:0}
+#tree{flex:1.1;overflow:auto;padding:6px 0;font-family:var(--mono);font-size:12px;border-right:1px solid var(--line)}
+#hex{flex:1;overflow:auto;padding:8px 12px;font-family:var(--mono);font-size:12px;white-space:pre;color:#b9bfcc}
+#hex .hl{background:#4a2326;color:#fff}
+.layer>.lh{padding:2px 10px;cursor:pointer;user-select:none}
+.layer>.lh:hover{background:var(--panel2)}
+.layer>.lh.on{background:var(--sel)}
+.layer>.lh::before{content:"▸ ";color:var(--muted)}
+.layer.open>.lh::before{content:"▾ "}
+.layer .fl{display:none;padding:0 0 4px 30px}
+.layer.open .fl{display:block}
+.fl div{padding:1px 0;white-space:pre-wrap;word-break:break-all}
+.fl span{color:var(--muted)}
+.empty{color:var(--muted);padding:16px}
+/* ---------- vue d'ensemble ---------- */
+.ov{flex:1;overflow:auto;padding:14px;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;align-content:start}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.card h3{margin:0 0 8px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.kpi{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi small{font-size:13px;color:var(--muted);font-weight:400}
+.wide{grid-column:span 4}.half{grid-column:span 2}
+canvas{width:100%;height:220px;display:block}
+.legend{display:flex;gap:16px;color:var(--muted);font-size:12px;margin-top:6px}
+.legend i{display:inline-block;width:10px;height:3px;margin-right:6px;vertical-align:middle;border-radius:2px}
+.bars div.r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.03)}
+.bars .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .nm em{color:var(--muted);font-style:normal;font-size:11px;margin-left:6px}
+.bars .v{color:var(--muted);font-variant-numeric:tabular-nums;font-size:12px}
+.bars .bar{grid-column:span 2;height:4px;background:var(--panel2);border-radius:2px;overflow:hidden;display:flex}
+.bars .bar i{display:block;height:100%}
+/* ---------- connexions ---------- */
+#ftable td{font-size:12px}
+#ftable th{cursor:pointer}
+#ftable th.sorted{color:var(--accent2)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:0 6px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);font-size:11px}
+.help{color:var(--muted);font-size:12px;padding:0 12px 8px}
+.help code{background:var(--panel2);padding:0 4px;border-radius:3px;color:var(--text)}
+@media (max-width:900px){.ov{grid-template-columns:1fr 1fr}.wide,.half{grid-column:span 2}#bpf{width:120px}}
+</style>
+</head>
+<body>
+<header id="hdr">
+  <div class="logo"><span class="dot" id="dot"></span>Sonde Réseau</div>
+  <select id="iface" title="Interface réseau"></select>
+  <input type="text" id="bpf" placeholder="Filtre de capture (BPF)" title="Ex. : tcp port 443, host 1.1.1.1, not arp">
+  <button class="btn primary" id="bstart">▶ Démarrer</button>
+  <button class="btn" id="bstop" disabled>■ Arrêter</button>
+  <button class="btn" id="bclear" title="Vider la capture">Vider</button>
+  <button class="btn" id="bsave" title="Enregistrer au format .pcap (lisible par Wireshark)">Enregistrer .pcap</button>
+  <button class="btn" id="bopen" title="Ouvrir un fichier .pcap / .pcapng">Ouvrir…</button>
+  <input type="file" id="file" accept=".pcap,.pcapng,.cap" hidden>
+  <div class="spacer"></div>
+  <div class="status" id="status">Prêt</div>
+</header>
+<nav id="nav">
+  <button data-v="packets" class="on">Paquets</button>
+  <button data-v="overview">Vue d'ensemble</button>
+  <button data-v="flows">Connexions</button>
+</nav>
+<main id="main">
+  <div class="err" id="err"></div>
+
+  <section class="view on" id="v-packets">
+    <div class="fbar">
+      <input type="text" id="dfilter" placeholder="Filtre d'affichage — ex. : dns   tcp and port==443   ip==1.1.1.1   !arp   tls or quic   google">
+      <label style="color:var(--muted);white-space:nowrap"><input type="checkbox" id="resolve"> Noms d'hôtes</label>
+      <label style="color:var(--muted);white-space:nowrap"><input type="checkbox" id="autoscroll" checked> Défilement auto</label>
+    </div>
+    <div class="tablewrap" id="pwrap">
+      <table id="ptable">
+        <thead><tr><th class="c-no">N°</th><th class="c-time">Temps</th><th class="c-src">Source</th><th class="c-dst">Destination</th><th class="c-proto">Protocole</th><th class="c-len">Longueur</th><th>Info</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="empty" id="pempty">Choisis une interface puis clique sur <b>Démarrer</b>. Tu peux aussi ouvrir un fichier .pcap.</div>
+    </div>
+    <div class="split" id="split"></div>
+    <div class="details" id="details">
+      <div id="tree"><div class="empty">Sélectionne un paquet pour voir son détail.</div></div>
+      <div id="hex"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-overview">
+    <div class="ov">
+      <div class="card"><h3>Paquets</h3><div class="kpi" id="k-pk">0</div></div>
+      <div class="card"><h3>Volume total</h3><div class="kpi" id="k-b">0 o</div></div>
+      <div class="card"><h3>Réception</h3><div class="kpi" id="k-in" style="color:var(--in)">0 <small>o/s</small></div></div>
+      <div class="card"><h3>Envoi</h3><div class="kpi" id="k-out" style="color:var(--out)">0 <small>o/s</small></div></div>
+      <div class="card wide"><h3>Débit — 2 dernières minutes</h3><canvas id="chart"></canvas>
+        <div class="legend"><span><i style="background:var(--in)"></i>Entrant</span><span><i style="background:var(--out)"></i>Sortant</span><span id="peak"></span></div></div>
+      <div class="card half"><h3>Applications</h3><div class="bars" id="apps"></div></div>
+      <div class="card half"><h3>Hôtes distants</h3><div class="bars" id="hosts"></div></div>
+      <div class="card wide"><h3>Protocoles</h3><div class="bars" id="protos" style="columns:2;column-gap:24px"></div></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-flows">
+    <div class="fbar">
+      <input type="text" id="fsearch" placeholder="Rechercher une connexion (application, IP, hôte, port…)" style="flex:1">
+      <span class="status" id="fcount"></span>
+    </div>
+    <div class="tablewrap">
+      <table id="ftable">
+        <thead><tr>
+          <th data-s="l4" style="width:60px">Proto</th><th data-s="app" style="width:90px">Service</th><th data-s="proc" style="width:130px">Application</th>
+          <th data-s="local">Local</th><th data-s="remote">Distant</th><th data-s="host">Hôte</th>
+          <th data-s="pk" class="num" style="width:80px">Paquets</th><th data-s="in" class="num" style="width:90px">↓ Reçu</th><th data-s="out" class="num" style="width:90px">↑ Envoyé</th><th data-s="idle" class="num" style="width:90px">Inactif</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = (p, body) => fetch(p, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.json());
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const fmtB = n => { const u = ['o', 'Ko', 'Mo', 'Go', 'To']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++ } return (i ? n.toFixed(n < 10 ? 2 : 1) : n) + ' ' + u[i] };
+const fmtN = n => n.toLocaleString('fr-FR');
+
+let last = 0, filter = '', rows = 0, selected = null, names = {}, running = false, stats = null;
+const MAXROWS = 5000;
+const tbody = $('#ptable tbody'), wrap = $('#pwrap');
+
+
+function showErr(msg) { const e = $('#err'); e.textContent = msg || ''; e.style.display = msg ? 'block' : 'none' }
+
+// ---------- interfaces ----------
+api('/api/interfaces').then(list => {
+  const sel = $('#iface');
+  sel.innerHTML = list.map(i => `<option value="${esc(i.name)}">${esc(i.name)}${i.ip ? ' — ' + esc(i.ip) : ''}  (${esc(i.desc)})</option>`).join('');
+  try { const saved = localStorage.getItem('iface'); if (saved && list.some(i => i.name === saved)) sel.value = saved } catch (e) {}
+});
+
+// ---------- capture ----------
+$('#bstart').onclick = async () => {
+  showErr('');
+  try { localStorage.setItem('iface', $('#iface').value) } catch (e) {}
+  const r = await api('/api/start', {iface: $('#iface').value, bpf: $('#bpf').value});
+  if (r.error) return showErr(r.error);
+  resetTable(); setRunning(true);
+};
+$('#bstop').onclick = async () => { await api('/api/stop', {}); setRunning(false) };
+$('#bclear').onclick = async () => { await api('/api/clear', {}); resetTable() };
+$('#bsave').onclick = () => { location.href = '/api/export.pcap' };
+$('#bopen').onclick = () => $('#file').click();
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('#status').textContent = 'Lecture de ' + f.name + '…';
+  const r = await fetch('/api/open', {method: 'POST', body: await f.arrayBuffer()}).then(r => r.json());
+  e.target.value = '';
+  if (r.error) return showErr(r.error);
+  showErr(''); setRunning(false); resetTable();
+};
+function setRunning(on) {
+  running = on;
+  $('#bstart').disabled = on; $('#bstop').disabled = !on; $('#iface').disabled = on; $('#bpf').disabled = on;
+  $('#dot').classList.toggle('live', on);
+}
+
+// ---------- liste des paquets ----------
+function resetTable() { last = 0; rows = 0; tbody.innerHTML = ''; selected = null; $('#tree').innerHTML = '<div class="empty">Sélectionne un paquet pour voir son détail.</div>'; $('#hex').innerHTML = ''; $('#pempty').style.display = '' }
+function addr(a) { return $('#resolve').checked && names[a] ? names[a] : a }
+function rowHtml(r) {
+  return `<tr data-id="${r[0]}" class="p-${esc(r[7])}"><td>${r[0]}</td><td>${r[1].toFixed(6)}</td><td title="${esc(r[2])}" data-a="${esc(r[2])}">${esc(addr(r[2]))}</td><td title="${esc(r[3])}" data-a="${esc(r[3])}">${esc(addr(r[3]))}</td><td>${esc(r[4])}</td><td>${r[5]}</td><td title="${esc(r[6])}">${esc(r[6])}</td></tr>`;
+}
+let polling = false;
+async function pollPackets() {
+  if (polling) return; polling = true;
+  try {
+    const myFilter = filter;
+    const r = await fetch(`/api/packets?after=${last}&limit=${MAXROWS}&filter=${encodeURIComponent(myFilter)}`).then(r => r.json());
+    if (myFilter !== filter || r.error) return;
+    if (r.last < last) { resetTable(); return }
+    last = r.last;
+    if (r.rows.length) {
+      $('#pempty').style.display = 'none';
+      const atBottom = wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 30;
+      tbody.insertAdjacentHTML('beforeend', r.rows.map(rowHtml).join(''));
+      rows += r.rows.length;
+      while (rows > MAXROWS) { tbody.firstElementChild.remove(); rows-- }
+      if ($('#autoscroll').checked && atBottom) wrap.scrollTop = wrap.scrollHeight;
+      if ($('#resolve').checked) fetchNames(r.rows);
+    }
+  } catch (e) {} finally { polling = false }
+}
+async function fetchNames(list) {
+  const ips = [...new Set(list.flatMap(r => [r[2], r[3]]))].filter(a => a && !(a in names) && /[.:]/.test(a) && !/^([0-9a-f]{2}:){5}/.test(a));
+  if (!ips.length) return;
+  for (let i = 0; i < ips.length; i += 200) Object.assign(names, await api('/api/names?ips=' + encodeURIComponent(ips.slice(i, i + 200).join(','))));
+  applyNames();
+}
+function applyNames() { tbody.querySelectorAll('td[data-a]').forEach(td => td.textContent = addr(td.dataset.a)) }
+$('#resolve').onchange = () => { if ($('#resolve').checked) { const list = [...tbody.rows].map(tr => [0, 0, tr.cells[2].dataset.a, tr.cells[3].dataset.a]); fetchNames(list) } applyNames() };
+
+// filtre d'affichage
+let ft;
+$('#dfilter').addEventListener('input', () => {
+  clearTimeout(ft);
+  ft = setTimeout(async () => {
+    const v = $('#dfilter').value.trim();
+    const el = $('#dfilter');
+    if (!v) { el.className = ''; el.title = ''; apply(''); return }
+    const r = await api('/api/checkfilter', {filter: v});
+    el.className = r.ok ? 'good' : 'bad'; el.title = r.error || '';
+    if (r.ok) apply(v);
+  }, 250);
+});
+function apply(v) { filter = v; last = 0; rows = 0; tbody.innerHTML = ''; pollPackets() }
+
+// sélection d'un paquet
+tbody.addEventListener('click', e => { const tr = e.target.closest('tr'); if (tr) selectRow(tr) });
+document.addEventListener('keydown', e => {
+  if (!$('#v-packets').classList.contains('on') || document.activeElement.tagName === 'INPUT') return;
+  if (!selected || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  const tr = tbody.querySelector(`tr[data-id="${selected}"]`); if (!tr) return;
+  const n = e.key === 'ArrowDown' ? tr.nextElementSibling : tr.previousElementSibling;
+  if (n) { e.preventDefault(); selectRow(n); n.scrollIntoView({block: 'nearest'}) }
+});
+async function selectRow(tr) {
+  tbody.querySelectorAll('tr.sel').forEach(t => t.classList.remove('sel'));
+  tr.classList.add('sel'); selected = +tr.dataset.id;
+  const d = await api('/api/packet/' + selected);
+  if (d.error) { $('#tree').innerHTML = `<div class="empty">${esc(d.error)}</div>`; return }
+  if (d.id !== selected) return;
+  renderHex(d.hex, -1, -1);
+  $('#tree').innerHTML = d.layers.map((l, i) => `<div class="layer${i === 0 ? '' : ' open'}" data-s="${l.start}" data-e="${l.end}"><div class="lh">${esc(l.name)}</div><div class="fl">${l.fields.map(f => `<div><span>${esc(f[0])} :</span> ${esc(f[1])}</div>`).join('')}</div></div>`).join('');
+  $('#tree').querySelectorAll('.lh').forEach(h => h.onclick = () => {
+    const L = h.parentElement, was = h.classList.contains('on');
+    $('#tree').querySelectorAll('.lh.on').forEach(x => x.classList.remove('on'));
+    if (!was) { h.classList.add('on'); renderHex(d.hex, +L.dataset.s, +L.dataset.e) } else renderHex(d.hex, -1, -1);
+    if (was || !L.classList.contains('open')) L.classList.toggle('open');
+  });
+}
+function renderHex(hex, s, e) {
+  const b = hex.match(/../g) || []; let out = '';
+  for (let o = 0; o < b.length; o += 16) {
+    let h = '', a = '';
+    for (let i = o; i < o + 16; i++) {
+      if (i < b.length) {
+        const v = parseInt(b[i], 16), on = i >= s && i < e;
+        const ch = v >= 32 && v < 127 ? esc(String.fromCharCode(v)) : '·';
+        h += (on ? `<span class="hl">${b[i]}</span>` : b[i]) + (i % 16 === 7 ? '  ' : ' ');
+        a += on ? `<span class="hl">${ch}</span>` : ch;
+      } else h += '   ' + (i % 16 === 7 ? ' ' : '');
+    }
+    out += o.toString(16).padStart(4, '0') + '   ' + h + '  ' + a + '\n';
+  }
+  $('#hex').innerHTML = out;
+  const first = $('#hex .hl'); if (first) first.scrollIntoView({block: 'nearest'});
+}
+
+// séparateur redimensionnable
+$('#split').onmousedown = e => {
+  e.preventDefault(); const d = $('#details'), y0 = e.clientY, h0 = d.offsetHeight;
+  const mv = ev => d.style.height = Math.max(80, Math.min(innerHeight - 200, h0 - (ev.clientY - y0))) + 'px';
+  addEventListener('mousemove', mv); addEventListener('mouseup', () => removeEventListener('mousemove', mv), {once: true});
+};
+
+// ---------- onglets ----------
+$('#nav').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('#nav').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + b.dataset.v));
+  if (stats) renderStats(stats);
+};
+
+// ---------- statistiques ----------
+async function pollStats() {
+  try {
+    const s = stats = await api('/api/stats?sort=last');
+    if (running !== s.running) setRunning(s.running);
+    if (s.error) showErr(s.error);
+    const nowRate = s.rate.slice(-3, -1);
+    const rin = nowRate.reduce((a, r) => a + r[1], 0) / 2, rout = nowRate.reduce((a, r) => a + r[2], 0) / 2;
+    $('#status').innerHTML = `${s.running ? '● Capture sur <b>' + esc(s.iface) + '</b>' : (s.iface ? esc(s.iface) : 'Arrêté')} · <b>${fmtN(s.packets)}</b> paquets · <b>${fmtB(s.bytes)}</b> · ↓ ${fmtB(rin)}/s ↑ ${fmtB(rout)}/s`;
+    $('#k-pk').textContent = fmtN(s.packets); $('#k-b').textContent = fmtB(s.bytes);
+    $('#k-in').innerHTML = fmtB(rin).replace(' ', ' <small>') + '/s</small>';
+    $('#k-out').innerHTML = fmtB(rout).replace(' ', ' <small>') + '/s</small>';
+    renderStats(s);
+  } catch (e) {}
+}
+function bars(el, items) {
+  const max = Math.max(1, ...items.map(i => i.a + (i.b || 0)));
+  el.innerHTML = items.length ? items.map(i => `<div class="r"><div class="nm" title="${esc(i.title || i.name)}">${esc(i.name)}${i.sub ? `<em>${esc(i.sub)}</em>` : ''}</div><div class="v">${i.label}</div>
+    <div class="bar"><i style="width:${i.a / max * 100}%;background:${i.ca || 'var(--in)'}"></i>${i.b ? `<i style="width:${i.b / max * 100}%;background:var(--out)"></i>` : ''}</div></div>`).join('') : '<div class="empty" style="padding:4px 0">Aucune donnée pour l\'instant.</div>';
+}
+function renderStats(s) {
+  if ($('#v-overview').classList.contains('on')) {
+    drawChart(s.rate);
+    bars($('#apps'), s.apps.map(a => ({name: a[0], a: a[1], b: a[2], label: `↓ ${fmtB(a[1])} · ↑ ${fmtB(a[2])}`})));
+    bars($('#hosts'), s.hosts.map(h => ({name: h[1] || h[0], sub: h[1] ? h[0] : '', title: h[0], a: h[2], b: h[3], label: `${fmtB(h[2] + h[3])} · ${fmtN(h[4])} pq`})));
+    const tot = s.protos.reduce((a, p) => a + p[2], 0) || 1;
+    bars($('#protos'), s.protos.map(p => ({name: p[0], a: p[2], ca: 'var(--accent)', label: `${fmtN(p[1])} pq · ${fmtB(p[2])} · ${(p[2] / tot * 100).toFixed(1)} %`})));
+  }
+  if ($('#v-flows').classList.contains('on')) renderFlows(s);
+}
+function drawChart(rate) {
+  const c = $('#chart'), dpr = devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W * dpr) { c.width = W * dpr; c.height = H * dpr }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const data = rate.slice(0, -1), max = Math.max(1024, ...data.map(r => Math.max(r[1], r[2])));
+  const L = 64, B = 18, w = W - L - 8, h = H - B - 8;
+  g.font = '11px Segoe UI'; g.fillStyle = '#8a90a0'; g.strokeStyle = '#2a2e38'; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) { const y = 8 + h - h * i / 4; g.beginPath(); g.moveTo(L, y); g.lineTo(W - 8, y); g.stroke(); g.fillText(fmtB(max * i / 4) + '/s', 4, y + 4) }
+  ['-2 min', '-1 min', 'maintenant'].forEach((t, i) => g.fillText(t, L + w * i / 2 - (i === 2 ? 60 : i ? 18 : 0), H - 4));
+  [[1, '#4aa8ff'], [2, '#ff8a3d']].forEach(([k, col]) => {
+    g.beginPath();
+    data.forEach((r, i) => { const x = L + w * i / (data.length - 1), y = 8 + h - h * r[k] / max; i ? g.lineTo(x, y) : g.moveTo(x, y) });
+    g.strokeStyle = col; g.lineWidth = 1.6; g.stroke();
+    g.lineTo(L + w, 8 + h); g.lineTo(L, 8 + h); g.closePath(); g.fillStyle = col + '22'; g.fill();
+  });
+  $('#peak').textContent = 'Pic : ' + fmtB(max) + '/s';
+}
+let fsort = 'last', fdir = 1;
+$('#ftable thead').onclick = e => { const th = e.target.closest('th'); if (!th) return; const k = th.dataset.s; fdir = fsort === k ? -fdir : 1; fsort = k; renderFlows(stats) };
+$('#fsearch').oninput = () => renderFlows(stats);
+function renderFlows(s) {
+  if (!s) return;
+  const q = $('#fsearch').value.toLowerCase();
+  let f = s.flows.filter(r => !q || r.join(' ').toLowerCase().includes(q));
+  const key = {l4: r => r[0], app: r => r[1], proc: r => r[2], local: r => r[3], remote: r => r[5], host: r => r[7], pk: r => -r[8], in: r => -r[9], out: r => -r[10], idle: r => r[12]}[fsort];
+  if (key) f.sort((a, b) => { const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * fdir });
+  document.querySelectorAll('#ftable th').forEach(th => th.classList.toggle('sorted', th.dataset.s === fsort));
+  $('#fcount').textContent = `${fmtN(s.nflows)} connexions`;
+  const ep = (ip, p) => ip.includes(':') ? `[${ip}]${p != null ? ':' + p : ''}` : ip + (p != null ? ':' + p : '');
+  $('#ftable tbody').innerHTML = f.slice(0, 600).map(r => `<tr><td>${esc(r[0])}</td><td><span class="tag">${esc(r[1])}</span></td><td title="${esc(r[2])}">${esc(r[2] || '—')}</td><td title="${esc(ep(r[3], r[4]))}">${esc(ep(r[3], r[4]))}</td><td title="${esc(ep(r[5], r[6]))}">${esc(ep(r[5], r[6]))}</td><td title="${esc(r[7])}">${esc(r[7] || '')}</td><td class="num">${fmtN(r[8])}</td><td class="num" style="color:var(--in)">${fmtB(r[9])}</td><td class="num" style="color:var(--out)">${fmtB(r[10])}</td><td class="num">${r[12] < 2 ? '<span style="color:var(--ok)">actif</span>' : r[12].toFixed(0) + ' s'}</td></tr>`).join('');
+}
+
+setInterval(pollPackets, 400);
+setInterval(pollStats, 1000);
+pollStats();
+</script>
+</body>
+</html>
