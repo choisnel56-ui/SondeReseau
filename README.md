@@ -2,7 +2,9 @@
 
 Analyseur de trafic réseau local, dans le même esprit que Wireshark, avec une interface web. Il capture les paquets de la carte réseau, les décode et les affiche en direct dans le navigateur.
 
-> Capture à ajouter.
+![Liste des paquets et détail d'un paquet](docs/screenshots/paquets.png)
+
+![Vue d'ensemble](docs/screenshots/vue-ensemble.png)
 
 Une version Windows native, sans Python, existe aussi : [SondeReseauWin](https://github.com/choisnel56-ui/SondeReseauWin).
 
