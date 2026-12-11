@@ -1,5 +1,7 @@
 # Sonde Réseau (version Python)
 
+> **Page commune des deux versions :** [Sonde Réseau](https://github.com/choisnel56-ui/SondeReseauWin) présente l'application Windows et cette version Python côte à côte, avec leurs liens de téléchargement.
+
 Analyseur de trafic réseau local, dans le même esprit que Wireshark, avec une interface web. Il capture les paquets de la carte réseau, les décode et les affiche en direct dans le navigateur.
 
 ![Liste des paquets et détail d'un paquet](docs/screenshots/paquets.png)
